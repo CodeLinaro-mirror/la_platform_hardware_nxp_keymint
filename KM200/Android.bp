@@ -54,6 +54,7 @@ cc_library {
     cflags: [
         "-O0",
         "-DNXP_EXTNS",
+        "-Wno-enum-constexpr-conversion",
     ],
     shared_libs: [
         "android.hardware.security.secureclock-V1-ndk",
@@ -69,6 +70,7 @@ cc_library {
         "libcutils",
         "libjc_keymint_transport.nxp",
         "libbinder_ndk",
+        "libmemunreachable",
         "android.hardware.security.keymint-V2-ndk",
         "android.hardware.security.rkp-V2-ndk",
     ],
