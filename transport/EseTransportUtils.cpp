@@ -14,8 +14,9 @@
  ** limitations under the License.
  **
  */
-#include <vector>
 #include <iomanip>
+#include <iostream>
+#include <vector>
 
 #include <EseTransportUtils.h>
 
