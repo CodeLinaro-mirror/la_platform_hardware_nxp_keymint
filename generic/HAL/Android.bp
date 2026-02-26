@@ -121,7 +121,6 @@ cc_defaults {
         "libcrypto",
         "libcutils",
         "libjc_keymint_transport.nxp",
-        "libmemunreachable",
         "android.hardware.secure_element-V1-ndk",
     ],
     export_shared_lib_headers: ["libjc_keymint_transport.nxp"],
