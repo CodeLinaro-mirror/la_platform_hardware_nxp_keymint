@@ -59,7 +59,7 @@ using std::string;
 
 ScopedAStatus JavacardKeyMintDevice::defaultHwInfo(KeyMintHardwareInfo* info) {
     info->versionNumber = version_;
-    info->keyMintAuthorName = "Google";
+    info->keyMintAuthorName = "NXP";
     info->keyMintName = "JavacardKeymintDevice";
     info->securityLevel = SecurityLevel::STRONGBOX;
     info->timestampTokenRequired = true;

@@ -62,7 +62,7 @@ using ::keymint::javacard::Instruction;
 
 ScopedAStatus JavacardKeyMintDevice::defaultHwInfo(KeyMintHardwareInfo* info) {
     info->versionNumber = 1;
-    info->keyMintAuthorName = "Google";
+    info->keyMintAuthorName = "NXP";
     info->keyMintName = "JavacardKeymintDevice";
     info->securityLevel = securitylevel_;
     info->timestampTokenRequired = true;
