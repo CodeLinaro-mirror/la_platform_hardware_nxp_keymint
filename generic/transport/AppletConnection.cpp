@@ -30,7 +30,7 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  **
- ** Copyright 2020-2021,2024 NXP
+ ** Copyright 2020-2021,2024,2026 NXP
  **
  *********************************************************************************/
 #define LOG_TAG "AppletConnection"
@@ -101,7 +101,7 @@ bool AppletConnection::connectToSEService() {
         return true;
     }
     bool connected = false;
-    SpAIBinder binder = SpAIBinder(AServiceManager_waitForService(eseHalServiceName));
+    SpAIBinder binder = SpAIBinder(AServiceManager_checkService(eseHalServiceName));
     mSecureElement = ISecureElement::fromBinder(binder);
     if (mSecureElement == nullptr) {
         LOG(ERROR) << "Failed to connect to Secure element service";
@@ -161,10 +161,10 @@ bool AppletConnection::selectApplet(std::vector<uint8_t>& resp, uint8_t p2) {
   }
   return stat;
 }
-void prepareErrorRepsponse(std::vector<uint8_t>& resp){
-        resp.clear();
-        resp.push_back(0xFF);
-        resp.push_back(0xFF);
+void prepareErrorResponse(std::vector<uint8_t>& resp) {
+    resp.clear();
+    resp.push_back(0xFF);
+    resp.push_back(0xFF);
 }
 bool AppletConnection::openChannelToApplet(std::vector<uint8_t>& resp) {
   bool ret = false;
@@ -175,7 +175,7 @@ bool AppletConnection::openChannelToApplet(std::vector<uint8_t>& resp) {
   }
   if (isStrongBox) {
       if (!mSBAccessController.isSelectAllowed()) {
-          prepareErrorRepsponse(resp);
+          prepareErrorResponse(resp);
           return false;
       }
       do {
@@ -203,7 +203,7 @@ bool AppletConnection::transmit(std::vector<uint8_t>& CommandApdu , std::vector<
             std::vector<uint8_t> ins;
             ins.push_back(CommandApdu[APDU_INS_OFFSET]);
             LOG(ERROR) << "command Ins:" << ins << " not allowed";
-            prepareErrorRepsponse(output);
+            prepareErrorResponse(output);
             return false;
         }
     }
@@ -229,20 +229,19 @@ bool AppletConnection::close() {
     }
     if(mOpenChannel < 0){
        LOG(INFO) << "Channel is already closed";
-       return true;
+    } else {
+        LOG(INFO) << "Closing the logicalChannel: " << mOpenChannel;
+        auto status = mSecureElement->closeChannel(mOpenChannel);
+        if (!status.isOk()) {
+            LOG(ERROR) << "closeChannel failed";
+        } else {
+            LOG(INFO) << "Channel closed";
+        }
     }
-    auto status = mSecureElement->closeChannel(mOpenChannel);
-    if (!status.isOk()) {
-        /*
-         * reason could be SE reset or HAL deinit triggered from other client
-         * which anyway closes all the opened channels
-         */
-        LOG(ERROR) << "closeChannel failed";
-        mOpenChannel = -1;
-        return true;
-    }
-    LOG(INFO) << "Channel closed";
     mOpenChannel = -1;
+    // Release eSEHAL ownership
+    mSecureElement->reset();
+    mSecureElement = nullptr;
     return true;
 }
 
