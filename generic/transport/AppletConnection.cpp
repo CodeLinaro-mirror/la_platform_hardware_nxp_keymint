@@ -46,7 +46,6 @@
 
 #include <AppletConnection.h>
 #include <EseTransportUtils.h>
-#include <SignalHandler.h>
 
 using aidl::android::hardware::secure_element::BnSecureElementCallback;
 using aidl::android::hardware::secure_element::ISecureElement;
@@ -92,10 +91,6 @@ AppletConnection::AppletConnection(const std::vector<uint8_t>& aid)
 }
 
 bool AppletConnection::connectToSEService() {
-    if (!SignalHandler::getInstance()->isHandlerRegistered()) {
-        LOG(DEBUG) << "register signal handler";
-        SignalHandler::getInstance()->installHandler(this);
-    }
     if (mSecureElement != nullptr && mSecureElementCallback->isClientConnected()) {
         LOG(INFO) <<"Already connected";
         return true;
@@ -167,17 +162,18 @@ void prepareErrorResponse(std::vector<uint8_t>& resp) {
     resp.push_back(0xFF);
 }
 bool AppletConnection::openChannelToApplet(std::vector<uint8_t>& resp) {
-  bool ret = false;
-  uint8_t retry = 0;
-  if (isChannelOpen()) {
-    LOG(INFO) << "channel Already opened";
-    return true;
-  }
+    bool ret = false;
+    if (isChannelOpen()) {
+        LOG(INFO) << "channel Already opened";
+        return true;
+    }
+
   if (isStrongBox) {
       if (!mSBAccessController.isSelectAllowed()) {
           prepareErrorResponse(resp);
           return false;
       }
+      uint8_t retry = 0;
       do {
           if (selectApplet(resp, SELECT_P2_VALUE_0) || selectApplet(resp, SELECT_P2_VALUE_2)) {
               ret = true;
@@ -207,13 +203,7 @@ bool AppletConnection::transmit(std::vector<uint8_t>& CommandApdu , std::vector<
             return false;
         }
     }
-    // block any fatal signal delivery
-    SignalHandler::getInstance()->blockSignals();
-    std::vector<uint8_t> response;
-    mSecureElement->transmit(cmd, &response);
-    output = response;
-    // un-block signal delivery
-    SignalHandler::getInstance()->unblockSignals();
+    mSecureElement->transmit(cmd, &output);
     return true;
 }
 

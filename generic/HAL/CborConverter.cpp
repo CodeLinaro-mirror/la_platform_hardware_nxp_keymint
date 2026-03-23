@@ -122,7 +122,12 @@ std::optional<keymaster_error_t> getErrorCode(const std::unique_ptr<cppbor::Item
     if (!optErrorVal) {
         return std::nullopt;
     }
-    return static_cast<keymaster_error_t>(0 - optErrorVal.value());
+    uint64_t errorValue = optErrorVal.value();
+
+    if (errorValue > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+        return std::nullopt;
+    }
+    return static_cast<keymaster_error_t>(-static_cast<int64_t>(errorValue));
 }
 
 }  // namespace
@@ -308,9 +313,9 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         /* UINT_REP contains values encoded in a Array */
         Array* array = const_cast<Array*>(pair.second.get()->asArray());
         if (array == nullptr) return std::nullopt;
-        for (auto optValue : *array | std::views::transform(getUint64)) {
-            if (!optValue) return std::nullopt;
-            uint32_t value = optValue.value();
+        for (auto optParamValue : *array | std::views::transform(getUint64)) {
+            if (!optParamValue) return std::nullopt;
+            uint32_t value = optParamValue.value();
             keyParams.push_back(kmParam2Aidl({.tag = key, .integer = value}));
         }
         return keyParams;
@@ -319,9 +324,9 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         /* ULONG_REP contains values encoded in a Array */
         Array* array = const_cast<Array*>(pair.second.get()->asArray());
         if (array == nullptr) return std::nullopt;
-        for (auto optValue : *array | std::views::transform(getUint64)) {
-            if (!optValue) return std::nullopt;
-            uint64_t value = optValue.value();
+        for (auto optParamValue : *array | std::views::transform(getUint64)) {
+            if (!optParamValue) return std::nullopt;
+            uint64_t value = optParamValue.value();
             keyParams.push_back(kmParam2Aidl({.tag = key, .long_integer = value}));
         }
         return keyParams;

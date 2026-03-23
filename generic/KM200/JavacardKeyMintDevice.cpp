@@ -29,7 +29,7 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  *
- *  Copyright 2022-2023 NXP
+ *  Copyright 2022-2023, 2026 NXP
  *
  ******************************************************************************/
 #define LOG_TAG "javacard.keymint.device.strongbox-impl"
@@ -166,7 +166,6 @@ ScopedAStatus JavacardKeyMintDevice::importWrappedKey(const vector<uint8_t>& wra
     Array request;
     std::unique_ptr<Item> item;
     vector<uint8_t> keyBlob;
-    std::vector<uint8_t> response;
     vector<KeyCharacteristics> keyCharacteristics;
     std::vector<uint8_t> iv;
     std::vector<uint8_t> transitKey;
