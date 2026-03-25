@@ -14,24 +14,24 @@
  * limitations under the License.
  */
 /******************************************************************************
- *
- *  The original Work has been changed by NXP.
- *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
- *
- *  http://www.apache.org/licenses/LICENSE-2.0
- *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
- *  Copyright 2024,2026 NXP
- *
- ******************************************************************************/
+*
+*  The original Work has been changed by NXP.
+*
+*  Licensed under the Apache License, Version 2.0 (the "License");
+*  you may not use this file except in compliance with the License.
+*  You may obtain a copy of the License at
+*
+*  http://www.apache.org/licenses/LICENSE-2.0
+*
+*  Unless required by applicable law or agreed to in writing, software
+*  distributed under the License is distributed on an "AS IS" BASIS,
+*  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+*  See the License for the specific language governing permissions and
+*  limitations under the License.
+*
+*  Copyright 2024 NXP
+*
+******************************************************************************/
 
 #define LOG_TAG "javacard.keymint.device.strongbox-impl"
 #include "JavacardSecureElement.h"
@@ -52,7 +52,6 @@
 #include <android-base/properties.h>
 #include <keymaster/android_keymaster_messages.h>
 
-#include "CborConverter.h"
 #include "keymint_utils.h"
 
 namespace keymint::javacard {
@@ -77,11 +76,9 @@ keymaster_error_t JavacardSecureElement::initializeJavacard() {
 void JavacardSecureElement::setDeleteAllKeysPending() {
     isDeleteAllKeysPending = true;
 }
-
 void JavacardSecureElement::setEarlyBootEndedPending() {
     isEarlyBootEndedPending = true;
 }
-
 void JavacardSecureElement::sendPendingEvents() {
     if (isCardInitPending) {
         if (KM_ERROR_OK == initializeJavacard()) {
@@ -99,7 +96,6 @@ void JavacardSecureElement::sendPendingEvents() {
             LOG(ERROR) << "Error in sending deleteAllKeys.";
         }
     }
-
     if (isEarlyBootEndedPending) {
         auto [_, err] = sendRequest(Instruction::INS_EARLY_BOOT_ENDED_CMD);
         if (err == KM_ERROR_OK) {
@@ -107,21 +103,6 @@ void JavacardSecureElement::sendPendingEvents() {
         } else {
             LOG(ERROR) << "Error in sending earlyBootEnded.";
         }
-#ifdef NXP_EXTNS
-        if (!moduleHash.empty()) {
-            cppbor::Array request;
-            cbor_.addKeyparameters(request, moduleHash);
-            LOG(DEBUG) << "Send pending setAdditionalAttestationInfo";
-            auto [item, err] =
-                sendRequest(Instruction::INS_SET_ADDITIONAL_ATTESTATION_INFO, request.encode());
-            if (err != KM_ERROR_OK) {
-                LOG(ERROR) << "Error sending setAdditionalAttestationInfo.";
-            } else {
-                LOG(INFO) << "setAdditionalAttestationInfo success";
-            }
-            moduleHash.clear();
-        }
-#endif
     }
 }
 
@@ -130,7 +111,7 @@ keymaster_error_t JavacardSecureElement::constructApduMessage(Instruction& ins,
                                                               std::vector<uint8_t>& apduOut) {
     apduOut.push_back(static_cast<uint8_t>(APDU_CLS));  // CLS
     apduOut.push_back(static_cast<uint8_t>(ins));       // INS
-    apduOut.push_back(p1_);                             // P1
+    apduOut.push_back(static_cast<uint8_t>(APDU_P1));   // P1
     apduOut.push_back(static_cast<uint8_t>(APDU_P2));   // P2
 
     if (USHRT_MAX >= inputData.size()) {
@@ -264,15 +245,9 @@ std::tuple<std::unique_ptr<Item>, keymaster_error_t> JavacardSecureElement::send
     // decode the response and send that back
     return cbor_.decodeData(response);
 }
-
 #ifdef NXP_EXTNS
 void JavacardSecureElement::setOperationState(CryptoOperationState state) {
     transport_->setCryptoOperationState(state);
-}
-
-void JavacardSecureElement::cacheModuleHash(const vector<KeyParameter>& keyParams) {
-    LOG(INFO) << "Cache moduleHash";
-    moduleHash = keyParams;
 }
 #endif
 }  // namespace keymint::javacard

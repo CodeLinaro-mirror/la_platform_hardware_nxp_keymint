@@ -29,7 +29,7 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  **
- ** Copyright 2023-2024, 2026 NXP
+ ** Copyright 2023-2024 NXP
  **
  *********************************************************************************/
 
@@ -49,7 +49,6 @@
 #define RSA_BUFFER_SIZE 256
 #define EC_BUFFER_SIZE 32
 #define MAX_CHUNK_SIZE 256
-
 namespace aidl::android::hardware::security::keymint {
 using cppbor::Array;
 using cppbor::Item;
@@ -92,11 +91,8 @@ class JavacardKeyMintOperation : public BnKeyMintOperation {
     explicit JavacardKeyMintOperation(keymaster_operation_handle_t opHandle,
                                       BufferingMode bufferingMode, uint16_t macLength,
                                       shared_ptr<JavacardSecureElement> card)
-        : buffer_(vector<uint8_t>()),
-          bufferingMode_(bufferingMode),
-          macLength_(macLength),
-          card_(std::move(card)),
-          opHandle_(opHandle) {
+        : buffer_(vector<uint8_t>()), bufferingMode_(bufferingMode), macLength_(macLength),
+          card_(std::move(card)), opHandle_(opHandle) {
 #ifdef NXP_EXTNS
             card_->setOperationState(::keymint::javacard::CryptoOperationState::STARTED);
 #endif
