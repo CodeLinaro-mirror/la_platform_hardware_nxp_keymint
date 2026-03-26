@@ -76,6 +76,8 @@ enum class BufferingMode : int32_t {
     BUF_DES_ENCRYPT_PKCS7_BLOCK_ALIGNED = 5,  // Buffer 8 bytes.
     BUF_DES_DECRYPT_PKCS7_BLOCK_ALIGNED = 6,  // Buffer 8 bytes.
     BUF_AES_GCM_DECRYPT_BLOCK_ALIGNED = 7,    // Buffer 16 bytes.
+    BUF_AES_BLOCK_ALIGNED = 16,               // Buffer input_data_size%AES_Block_size bytes
+                                              // to make input data block aligned for ECB/CBC
 };
 
 // The is the view in the input data being processed by update/finish funcion.
@@ -123,8 +125,8 @@ class JavacardKeyMintOperation : public BnKeyMintOperation {
   private:
     vector<uint8_t> popNextChunk(DataView& view, uint32_t chunkSize);
 
-    keymaster_error_t updateInChunks(DataView& data, HardwareAuthToken& authToken,
-                                     TimeStampToken& timestampToken, vector<uint8_t>* output);
+    keymaster_error_t updateInChunks(DataView& data, const HardwareAuthToken& authToken,
+                                     const TimeStampToken& timestampToken, vector<uint8_t>* output);
 
     keymaster_error_t sendFinish(const vector<uint8_t>& data, const vector<uint8_t>& signature,
                                  const HardwareAuthToken& authToken,
@@ -148,7 +150,7 @@ class JavacardKeyMintOperation : public BnKeyMintOperation {
                                                                      Array& request);
     keymaster_error_t bufferData(DataView& data);
     void blockAlign(DataView& data, uint16_t blockSize);
-    uint16_t getDataViewOffset(DataView& view, uint16_t blockSize);
+    uint16_t getDataViewOffset(const DataView& view, uint16_t blockSize);
 
     vector<uint8_t> buffer_;
     BufferingMode bufferingMode_;
