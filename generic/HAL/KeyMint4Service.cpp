@@ -51,6 +51,7 @@
 #else
 #include <SocketTransport.h>
 #endif
+#include "km_common/MWVersionInfo.h"
 #include "keymint_utils.h"
 
 using aidl::android::hardware::security::keymint::JavacardKeyMint4Device;
@@ -72,6 +73,7 @@ using keymint::javacard::SocketTransport;
 
 const std::vector<uint8_t> gStrongBoxAppletAID = {0xA0, 0x00, 0x00, 0x00, 0x62};
 constexpr int kKeymintVersion = 400;
+constexpr static std::string kModuleName = "KEYMINT";
 // Ensures HAL and applet version consistency. This is used as P1 byte in the APDU header. This
 // value is used by the applet to confirm that the KeyMint HAL is running a compatible version of
 // Keymint. If the versions do not match, the command is not executed.
@@ -99,6 +101,7 @@ std::shared_ptr<ITransport> getTransportInstance() {
 
 int main() {
     LOG(INFO) << "Starting javacard strongbox service";
+    LOG(INFO) << nxp::keymint::getModuleMWVersion(kModuleName, std::to_string(kKeymintVersion));
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     // Javacard Secure Element
     std::shared_ptr<JavacardSecureElement> card =

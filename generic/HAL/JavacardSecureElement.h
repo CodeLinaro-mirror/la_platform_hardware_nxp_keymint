@@ -40,6 +40,8 @@
 #define APDU_CLS 0x80
 #define APDU_P2 0x00
 #define APDU_RESP_STATUS_OK 0x9000
+static constexpr uint16_t STATUS_HAL_SELECT_FAILED = 0xFFFF;
+static constexpr uint16_t SW_FILE_NOT_FOUND = 0x6A82;
 
 #define KEYMINT_CMD_APDU_START 0x20
 
