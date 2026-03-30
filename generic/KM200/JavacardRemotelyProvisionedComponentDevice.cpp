@@ -29,7 +29,7 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  **
- ** Copyright 2022-2024 NXP
+ ** Copyright 2022-2024, 2026 NXP
  **
  *********************************************************************************/
 
@@ -40,7 +40,6 @@
 #include <android-base/logging.h>
 #include <keymaster/cppcose/cppcose.h>
 #include <keymaster/remote_provisioning_utils.h>
-#include <memunreachable/memunreachable.h>
 
 #ifdef NXP_EXTNS
 #define KM_RKP_VERSION_1 0x01
@@ -296,13 +295,6 @@ JavacardRemotelyProvisionedComponentDevice::generateCertificateRequest(bool test
             .add(std::move(recipients))
             .encode();
     return ScopedAStatus::ok();
-}
-
-binder_status_t JavacardRemotelyProvisionedComponentDevice::dump(int /* fd */, const char** /* p */,
-                                                                 uint32_t /* q */) {
-    LOG(INFO) << "\n KeyMint-JavacardRemotelyProvisionedComponentDevice Info = \n"
-              << ::android::GetUnreachableMemoryString(true, 10000).c_str();
-    return STATUS_OK;
 }
 
 } // namespace aidl::android::hardware::security::keymint
