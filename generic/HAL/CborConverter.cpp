@@ -14,11 +14,33 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  */
+/******************************************************************************
+ *
+ *  The original Work has been changed by NXP.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  Copyright 2026 NXP
+ *
+ ******************************************************************************/
 
 #include "CborConverter.h"
 
+#include <algorithm>
 #include <map>
+#include <ranges>
 #include <string>
+#include <unordered_set>
 
 #include <android-base/logging.h>
 
@@ -34,6 +56,75 @@ using ::aidl::android::hardware::security::keymint::km_utils::typeFromTag;
 constexpr int SB_ENFORCED = 0;
 constexpr int TEE_ENFORCED = 1;
 constexpr int SW_ENFORCED = 2;
+
+std::unordered_set<keymaster_tag_t> validTags = {
+    KM_TAG_PURPOSE,
+    KM_TAG_ALGORITHM,
+    KM_TAG_KEY_SIZE,
+    KM_TAG_BLOCK_MODE,
+    KM_TAG_DIGEST,
+    KM_TAG_PADDING,
+    KM_TAG_CALLER_NONCE,
+    KM_TAG_MIN_MAC_LENGTH,
+    KM_TAG_EC_CURVE,
+    KM_TAG_RSA_PUBLIC_EXPONENT,
+    KM_TAG_INCLUDE_UNIQUE_ID,
+    KM_TAG_RSA_OAEP_MGF_DIGEST,
+    KM_TAG_BOOTLOADER_ONLY,
+    KM_TAG_ROLLBACK_RESISTANCE,
+    KM_TAG_EARLY_BOOT_ONLY,
+    KM_TAG_ACTIVE_DATETIME,
+    KM_TAG_ORIGINATION_EXPIRE_DATETIME,
+    KM_TAG_USAGE_EXPIRE_DATETIME,
+    KM_TAG_MIN_SECONDS_BETWEEN_OPS,
+    KM_TAG_MAX_USES_PER_BOOT,
+    KM_TAG_USAGE_COUNT_LIMIT,
+    KM_TAG_USER_ID,
+    KM_TAG_USER_SECURE_ID,
+    KM_TAG_NO_AUTH_REQUIRED,
+    KM_TAG_USER_AUTH_TYPE,
+    KM_TAG_AUTH_TIMEOUT,
+    KM_TAG_ALLOW_WHILE_ON_BODY,
+    KM_TAG_TRUSTED_USER_PRESENCE_REQUIRED,
+    KM_TAG_TRUSTED_CONFIRMATION_REQUIRED,
+    KM_TAG_UNLOCKED_DEVICE_REQUIRED,
+    KM_TAG_APPLICATION_ID,
+    KM_TAG_APPLICATION_DATA,
+    KM_TAG_CREATION_DATETIME,
+    KM_TAG_ORIGIN,
+    KM_TAG_ROOT_OF_TRUST,
+    KM_TAG_OS_VERSION,
+    KM_TAG_OS_PATCHLEVEL,
+    KM_TAG_UNIQUE_ID,
+    KM_TAG_ATTESTATION_CHALLENGE,
+    KM_TAG_ATTESTATION_APPLICATION_ID,
+    KM_TAG_ATTESTATION_ID_BRAND,
+    KM_TAG_ATTESTATION_ID_DEVICE,
+    KM_TAG_ATTESTATION_ID_PRODUCT,
+    KM_TAG_ATTESTATION_ID_SERIAL,
+    KM_TAG_ATTESTATION_ID_IMEI,
+    KM_TAG_ATTESTATION_ID_MEID,
+    KM_TAG_ATTESTATION_ID_MANUFACTURER,
+    KM_TAG_ATTESTATION_ID_MODEL,
+    KM_TAG_VENDOR_PATCHLEVEL,
+    KM_TAG_BOOT_PATCHLEVEL,
+    KM_TAG_DEVICE_UNIQUE_ATTESTATION,
+    KM_TAG_IDENTITY_CREDENTIAL_KEY,
+    KM_TAG_STORAGE_KEY,
+    KM_TAG_ATTESTATION_ID_SECOND_IMEI,
+    KM_TAG_MODULE_HASH,
+    KM_TAG_ASSOCIATED_DATA,
+    KM_TAG_NONCE,
+    KM_TAG_MAC_LENGTH,
+    KM_TAG_RESET_SINCE_ID_ROTATION,
+    KM_TAG_CONFIRMATION_TOKEN,
+    KM_TAG_CERTIFICATE_SERIAL,
+    KM_TAG_CERTIFICATE_SUBJECT,
+    KM_TAG_CERTIFICATE_NOT_BEFORE,
+    KM_TAG_CERTIFICATE_NOT_AFTER,
+    KM_TAG_MAX_BOOT_LEVEL,
+
+};
 
 namespace {
 
@@ -72,6 +163,43 @@ std::optional<uint32_t> aidlEnumParam2Uint32(const KeyParameter& param) {
     }
 }
 
+/**
+ * Get the type of the Item pointer.
+ */
+MajorType getType(const unique_ptr<Item>& item) {
+    return item.get()->type();
+}
+
+/**
+ * Get the sub item pointer from the root item pointer at the given position.
+ */
+std::optional<unique_ptr<Item>> getItemAtPos(const unique_ptr<Item>& item, const uint32_t pos) {
+    Array* arr = nullptr;
+
+    if (MajorType::ARRAY != getType(item)) {
+        return std::nullopt;
+    }
+    arr = const_cast<Array*>(item.get()->asArray());
+    if (arr->size() < (pos + 1)) {
+        return std::nullopt;
+    }
+    return std::move((*arr)[pos]);
+}
+
+std::optional<keymaster_error_t> getErrorCode(const std::unique_ptr<cppbor::Item>& item,
+                                              const uint32_t pos) {
+    auto optErrorVal = CborConverter::getUint64AtPos(item, pos);
+    if (!optErrorVal) {
+        return std::nullopt;
+    }
+    uint64_t errorValue = optErrorVal.value();
+
+    if (errorValue > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+        return std::nullopt;
+    }
+    return static_cast<keymaster_error_t>(-static_cast<int64_t>(errorValue));
+}
+
 }  // namespace
 
 bool CborConverter::addAttestationKey(Array& array,
@@ -94,6 +222,10 @@ bool CborConverter::addKeyparameters(Array& array, const vector<KeyParameter>& k
     std::map<uint32_t, Array> uint_repetition;
     for (auto& param : keyParams) {
         auto tag = legacy_enum_conversion(param.tag);
+        if (!validTags.contains(tag)) {
+            // Ignore unknown tags
+            continue;
+        }
         switch (typeFromTag(tag)) {
         case KM_ENUM: {
             auto paramEnum = aidlEnumParam2Uint32(param);
@@ -216,12 +348,9 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         if (bstr == nullptr) {
             return std::nullopt;
         }
-        for (auto bchar : bstr->value()) {
-            keymaster_key_param_t keyParam;
-            keyParam.tag = key;
-            keyParam.enumerated = bchar;
-            keyParams.push_back(kmParam2Aidl(keyParam));
-        }
+        std::transform(
+            bstr->value().begin(), bstr->value().end(), std::back_inserter(keyParams),
+            [key](auto bchar) { return kmParam2Aidl({.tag = key, .enumerated = bchar}); });
         return keyParams;
     }
     case KM_ENUM: {
@@ -258,15 +387,10 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         /* UINT_REP contains values encoded in a Array */
         Array* array = const_cast<Array*>(pair.second.get()->asArray());
         if (array == nullptr) return std::nullopt;
-        for (int i = 0; i < array->size(); i++) {
-            keymaster_key_param_t keyParam;
-            keyParam.tag = key;
-            const std::unique_ptr<Item>& item = array->get(i);
-            if (!(optValue = getUint64(item))) {
-                return std::nullopt;
-            }
-            keyParam.integer = static_cast<uint32_t>(optValue.value());
-            keyParams.push_back(kmParam2Aidl(keyParam));
+        for (auto optParamValue : *array | std::views::transform(getUint64)) {
+            if (!optParamValue) return std::nullopt;
+            uint32_t value = optParamValue.value();
+            keyParams.push_back(kmParam2Aidl({.tag = key, .integer = value}));
         }
         return keyParams;
     }
@@ -274,15 +398,10 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         /* ULONG_REP contains values encoded in a Array */
         Array* array = const_cast<Array*>(pair.second.get()->asArray());
         if (array == nullptr) return std::nullopt;
-        for (int i = 0; i < array->size(); i++) {
-            keymaster_key_param_t keyParam;
-            keyParam.tag = key;
-            const std::unique_ptr<Item>& item = array->get(i);
-            if (!(optValue = getUint64(item))) {
-                return std::nullopt;
-            }
-            keyParam.long_integer = optValue.value();
-            keyParams.push_back(kmParam2Aidl(keyParam));
+        for (auto optParamValue : *array | std::views::transform(getUint64)) {
+            if (!optParamValue) return std::nullopt;
+            uint64_t value = optParamValue.value();
+            keyParams.push_back(kmParam2Aidl({.tag = key, .long_integer = value}));
         }
         return keyParams;
     }
@@ -333,7 +452,7 @@ CborConverter::getCertificateChain(const std::unique_ptr<Item>& item, const uint
     if (!arrayItem || (MajorType::ARRAY != getType(arrayItem.value()))) return std::nullopt;
 
     const Array* arr = arrayItem.value().get()->asArray();
-    for (int i = 0; i < arr->size(); i++) {
+    for (size_t i = 0; i < arr->size(); i++) {
         Certificate cert;
         auto optTemp = getByteArrayVec(arrayItem.value(), i);
         if (!optTemp) return std::nullopt;
@@ -428,8 +547,8 @@ std::optional<TimeStampToken> CborConverter::getTimeStampToken(const unique_ptr<
                                                                const uint32_t pos) {
     TimeStampToken token;
     // {challenge, timestamp, Mac}
-    auto optChallenge = getUint64(item, pos);
-    auto optTimestampMillis = getUint64(item, pos + 1);
+    auto optChallenge = getUint64AtPos(item, pos);
+    auto optTimestampMillis = getUint64AtPos(item, pos + 1);
     auto optTemp = getByteArrayVec(item, pos + 2);
     if (!optChallenge || !optTimestampMillis || !optTemp) {
         return std::nullopt;
@@ -469,7 +588,7 @@ std::optional<vector<KeyParameter>> CborConverter::getKeyParameters(const unique
     if (!mapItem || (MajorType::MAP != getType(mapItem.value()))) return std::nullopt;
     const Map* map = mapItem.value().get()->asMap();
     size_t mapSize = map->size();
-    for (int i = 0; i < mapSize; i++) {
+    for (size_t i = 0; i < mapSize; i++) {
         auto optKeyParams = getKeyParameter((*map)[i]);
         if (optKeyParams) {
             params.insert(params.end(), optKeyParams->begin(), optKeyParams->end());
@@ -493,15 +612,6 @@ CborConverter::decodeData(const std::vector<uint8_t>& response) {
     return {std::move(item), optErrorCode.value()};
 }
 
-std::optional<keymaster_error_t>
-CborConverter::getErrorCode(const std::unique_ptr<cppbor::Item>& item, const uint32_t pos) {
-    auto optErrorVal = getUint64(item, pos);
-    if (!optErrorVal) {
-        return std::nullopt;
-    }
-    return static_cast<keymaster_error_t>(0 - optErrorVal.value());
-}
-
 std::optional<uint64_t> CborConverter::getUint64(const unique_ptr<Item>& item) {
     if ((item == nullptr) || (MajorType::UINT != getType(item))) {
         return std::nullopt;
@@ -510,7 +620,8 @@ std::optional<uint64_t> CborConverter::getUint64(const unique_ptr<Item>& item) {
     return uintVal->unsignedValue();
 }
 
-std::optional<uint64_t> CborConverter::getUint64(const unique_ptr<Item>& item, const uint32_t pos) {
+std::optional<uint64_t> CborConverter::getUint64AtPos(const unique_ptr<Item>& item,
+                                                      const uint32_t pos) {
     auto intItem = getItemAtPos(item, pos);
     if (!intItem) {
         return std::nullopt;

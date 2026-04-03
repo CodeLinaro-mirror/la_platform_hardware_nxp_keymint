@@ -29,22 +29,12 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  *
- *  Copyright 2022,2024 NXP
+ *  Copyright 2022,2024,2026 NXP
  *
  ******************************************************************************/
-#define LOG_TAG "javacard.keymint.device.strongbox-impl"
 #include "JavacardKeyMintDevice.h"
 
-#include <regex.h>
-
-#include <algorithm>
-#include <iostream>
-#include <iterator>
-#include <memory>
-#include <memunreachable/memunreachable.h>
-#include <string>
-#include <vector>
-
+#include <JavacardKeyMintOperation.h>
 #include <KeyMintUtils.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -52,25 +42,26 @@
 #include <keymaster/android_keymaster_messages.h>
 #include <keymaster/wrapped_key.h>
 
-#include "JavacardKeyMintOperation.h"
 #include "JavacardSharedSecret.h"
 
-namespace aidl::android::hardware::security::keymint {
-using cppbor::Bstr;
+namespace keymint::javacard {
+using aidl::android::hardware::security::keymint::BufferingMode;
+using aidl::android::hardware::security::keymint::JavacardKeyMintOperation;
+using aidl::android::hardware::security::keymint::Tag;
+namespace km_utils = ::aidl::android::hardware::security::keymint::km_utils;
 using cppbor::EncodedItem;
 using cppbor::Uint;
 using ::keymaster::AuthorizationSet;
-using ::keymaster::dup_buffer;
 using ::keymaster::KeymasterBlob;
 using ::keymaster::KeymasterKeyBlob;
 using ::keymint::javacard::Instruction;
 using std::string;
 
 ScopedAStatus JavacardKeyMintDevice::defaultHwInfo(KeyMintHardwareInfo* info) {
-    info->versionNumber = 2;
-    info->keyMintAuthorName = "Google";
+    info->versionNumber = version_;
+    info->keyMintAuthorName = "NXP";
     info->keyMintName = "JavacardKeymintDevice";
-    info->securityLevel = securitylevel_;
+    info->securityLevel = SecurityLevel::STRONGBOX;
     info->timestampTokenRequired = true;
     return ScopedAStatus::ok();
 }
@@ -82,11 +73,11 @@ ScopedAStatus JavacardKeyMintDevice::getHardwareInfo(KeyMintHardwareInfo* info) 
     std::optional<uint64_t> optSecLevel;
     std::optional<uint64_t> optVersion;
     std::optional<uint64_t> optTsRequired;
-    if (err != KM_ERROR_OK || !(optVersion = cbor_.getUint64(item, 1)) ||
-        !(optSecLevel = cbor_.getUint64(item, 2)) ||
+    if (err != KM_ERROR_OK || !(optVersion = CborConverter::getUint64AtPos(item, 1)) ||
+        !(optSecLevel = CborConverter::getUint64AtPos(item, 2)) ||
         !(optKeyMintName = cbor_.getByteArrayStr(item, 3)) ||
         !(optKeyMintAuthorName = cbor_.getByteArrayStr(item, 4)) ||
-        !(optTsRequired = cbor_.getUint64(item, 5))) {
+        !(optTsRequired = CborConverter::getUint64AtPos(item, 5))) {
         LOG(ERROR) << "Error in response of getHardwareInfo.";
         LOG(INFO) << "Returning defaultHwInfo in getHardwareInfo.";
         return defaultHwInfo(info);
@@ -182,7 +173,6 @@ ScopedAStatus JavacardKeyMintDevice::importWrappedKey(const vector<uint8_t>& wra
     cppbor::Array request;
     std::unique_ptr<Item> item;
     vector<uint8_t> keyBlob;
-    std::vector<uint8_t> response;
     vector<KeyCharacteristics> keyCharacteristics;
     std::vector<uint8_t> iv;
     std::vector<uint8_t> transitKey;
@@ -315,7 +305,6 @@ ScopedAStatus JavacardKeyMintDevice::begin(KeyPurpose purpose, const std::vector
                                            BeginResult* result) {
     card_->sendPendingEvents();
     cppbor::Array array;
-    std::vector<uint8_t> response;
     // make request
     array.add(Uint(static_cast<uint64_t>(purpose)));
     array.add(Bstr(keyBlob));
@@ -330,9 +319,9 @@ ScopedAStatus JavacardKeyMintDevice::begin(KeyPurpose purpose, const std::vector
     }
     // return the result
     auto keyParams = cbor_.getKeyParameters(item, 1);
-    auto optOpHandle = cbor_.getUint64(item, 2);
-    auto optBufMode = cbor_.getUint64(item, 3);
-    auto optMacLength = cbor_.getUint64(item, 4);
+    auto optOpHandle = CborConverter::getUint64AtPos(item, 2);
+    auto optBufMode = CborConverter::getUint64AtPos(item, 3);
+    auto optMacLength = CborConverter::getUint64AtPos(item, 4);
 
     if (!keyParams || !optOpHandle || !optBufMode || !optMacLength) {
         LOG(ERROR) << "Error in decoding the response in begin.";
@@ -349,18 +338,7 @@ ScopedAStatus JavacardKeyMintDevice::begin(KeyPurpose purpose, const std::vector
 ScopedAStatus
 JavacardKeyMintDevice::deviceLocked(bool passwordOnly,
                                     const std::optional<TimeStampToken>& timestampToken) {
-    Array request;
-    int8_t password = 1;
-    if (!passwordOnly) {
-        password = 0;
-    }
-    request.add(Uint(password));
-    cbor_.addTimeStampToken(request, timestampToken.value_or(TimeStampToken()));
-    auto [item, err] = card_->sendRequest(Instruction::INS_DEVICE_LOCKED_CMD, request);
-    if (err != KM_ERROR_OK) {
-        return km_utils::kmError2ScopedAStatus(err);
-    }
-    return ScopedAStatus::ok();
+    return km_utils::kmError2ScopedAStatus(KM_ERROR_UNIMPLEMENTED);
 }
 
 ScopedAStatus JavacardKeyMintDevice::earlyBootEnded() {
@@ -409,8 +387,8 @@ ScopedAStatus JavacardKeyMintDevice::getRootOfTrustChallenge(std::array<uint8_t,
         return km_utils::kmError2ScopedAStatus(err);
     }
     auto optChallenge = cbor_.getByteArrayVec(item, 1);
-    if (!optChallenge) {
-        LOG(ERROR) << "Error in sending in upgradeKey.";
+    if (!optChallenge || optChallenge->size() != 16) {
+        LOG(ERROR) << "Root Of Trust challenge size is not 16 bytes.";
         return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
     }
     std::move(optChallenge->begin(), optChallenge->begin() + 16, challenge->begin());
@@ -456,9 +434,7 @@ JavacardKeyMintDevice::parseWrappedKey(const vector<uint8_t>& wrappedKeyData,
     keymaster_key_format_t kmKeyFormat;
     KeymasterBlob kmWrappedKeyDescription;
 
-    size_t keyDataLen = wrappedKeyData.size();
-    uint8_t* keyData = dup_buffer(wrappedKeyData.data(), keyDataLen);
-    keymaster_key_blob_t keyMaterial = {keyData, keyDataLen};
+    keymaster_key_blob_t keyMaterial = {wrappedKeyData.data(), wrappedKeyData.size()};
     keymaster_error_t error =
         parse_wrapped_key(KeymasterKeyBlob(keyMaterial), &kmIv, &kmTransitKey, &kmSecureKey, &kmTag,
                           &authSet, &kmKeyFormat, &kmWrappedKeyDescription);
@@ -481,10 +457,37 @@ ScopedAStatus JavacardKeyMintDevice::convertStorageKeyToEphemeral(
     std::vector<uint8_t>* /* ephemeralKeyBlob */) {
     return km_utils::kmError2ScopedAStatus(KM_ERROR_UNIMPLEMENTED);
 }
-binder_status_t JavacardKeyMintDevice::dump(int /* fd */, const char** /* p */, uint32_t /* q */) {
-    LOG(INFO) << "\n KeyMint-JavacardKeyMintDevice HAL MemoryLeak Info = \n"
-              << ::android::GetUnreachableMemoryString(true, 10000).c_str();
-    return STATUS_OK;
-}
 
-}  // namespace aidl::android::hardware::security::keymint
+ScopedAStatus
+JavacardKeyMintDevice::setAdditionalAttestationInfo(const vector<KeyParameter>& keyParams) {
+    LOG(INFO) << "JavacardKeyMint::setAdditionalAttestationInfo Enter";
+    if (!keyParams.empty()) {
+        cppbor::Array request;
+        cbor_.addKeyparameters(request, keyParams);
+        auto [item, err] =
+#ifdef NXP_EXTNS
+#ifdef INIT_USING_SEHAL_TRANSPORT
+            card_->sendRequestSeHal(Instruction::INS_SET_ADDITIONAL_ATTESTATION_INFO,
+                                    request.encode());
+        card_->closeSEHal();
+#else
+            card_->sendRequest(Instruction::INS_SET_ADDITIONAL_ATTESTATION_INFO, request.encode());
+        if (err == KM_ERROR_SECURE_HW_COMMUNICATION_FAILED) {
+            LOG(ERROR)
+                << "Error: SECURE_HW_COOMMUNICATION_FAILED for setAdditionalAttestationInfo.";
+            card_->cacheModuleHash(keyParams);
+            err = KM_ERROR_OK;  // Mark cmd successful
+        }
+#endif  // INIT_USING_SEHAL_TRANSPORT
+#else
+            card_->sendRequest(Instruction::INS_SET_ADDITIONAL_ATTESTATION_INFO, request.encode());
+#endif  // NXP_EXTNS
+        if (err != KM_ERROR_OK) {
+            LOG(ERROR) << "Error in sending in setAdditionalAttestationInfo.";
+            return km_utils::kmError2ScopedAStatus(err);
+        }
+        LOG(INFO) << "JavacardKeyMint::setAdditionalAttestationInfo success";
+    }
+    return ScopedAStatus::ok();
+}
+}  // namespace keymint::javacard
