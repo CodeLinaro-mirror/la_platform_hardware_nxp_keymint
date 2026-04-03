@@ -29,7 +29,7 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  **
- ** Copyright 2022 NXP
+ ** Copyright 2022, 2026 NXP
  **
  *********************************************************************************/
 #define LOG_TAG "authsecret.nxp-service"
@@ -39,10 +39,13 @@
 #include <android/binder_process.h>
 
 #include "AuthSecret.h"
+#include "km_common/MWVersionInfo.h"
 
 using ::aidl::android::hardware::authsecret::AuthSecret;
+constexpr static std::string kModuleName = "AuthSecret";
 
 int main() {
+    LOG(INFO) << nxp::keymint::getModuleMWVersion(kModuleName);
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     std::shared_ptr<AuthSecret> authsecret = ndk::SharedRefBase::make<AuthSecret>();
 

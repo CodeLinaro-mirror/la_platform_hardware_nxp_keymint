@@ -30,7 +30,7 @@
  ** See the License for the specific language governing permissions and
  ** limitations under the License.
  **
- ** Copyright 2020-2021,2024 NXP
+ ** Copyright 2020-2021,2024,2026 NXP
  **
  *********************************************************************************/
 #define LOG_TAG "AppletConnection"
@@ -46,7 +46,6 @@
 
 #include <AppletConnection.h>
 #include <EseTransportUtils.h>
-#include <SignalHandler.h>
 
 using aidl::android::hardware::secure_element::BnSecureElementCallback;
 using aidl::android::hardware::secure_element::ISecureElement;
@@ -58,7 +57,6 @@ using ndk::SpAIBinder;
 
 namespace keymint::javacard {
 
-static bool isStrongBox = false; // true when linked with StrongBox HAL process
 const std::vector<uint8_t> kStrongBoxAppletAID = {0xA0, 0x00, 0x00, 0x00, 0x62};
 constexpr const char eseHalServiceName[] = "android.hardware.secure_element.ISecureElement/eSE1";
 
@@ -82,26 +80,27 @@ void AppletConnection::BinderDiedCallback(void* cookie) {
     thiz->mSecureElement = nullptr;
 }
 
-AppletConnection::AppletConnection(const std::vector<uint8_t>& aid)
-    : kAppletAID(aid), mSBAccessController(SBAccessController::getInstance()) {
-    if (kAppletAID == kStrongBoxAppletAID) {
-        isStrongBox = true;
+static bool isStrongBoxAID(const std::vector<uint8_t>& current_aid) {
+    if (current_aid.size() >= kStrongBoxAppletAID.size() &&
+        std::equal(kStrongBoxAppletAID.begin(), kStrongBoxAppletAID.end(), current_aid.begin())) {
+        return true;
     }
+    return false;
+}
+
+AppletConnection::AppletConnection(const std::vector<uint8_t>& aid)
+    : mSelectableAid(aid), mSBAccessController(SBAccessController::getInstance()) {
     mDeathRecipient =
         ::ndk::ScopedAIBinder_DeathRecipient(AIBinder_DeathRecipient_new(BinderDiedCallback));
 }
 
 bool AppletConnection::connectToSEService() {
-    if (!SignalHandler::getInstance()->isHandlerRegistered()) {
-        LOG(DEBUG) << "register signal handler";
-        SignalHandler::getInstance()->installHandler(this);
-    }
     if (mSecureElement != nullptr && mSecureElementCallback->isClientConnected()) {
         LOG(INFO) <<"Already connected";
         return true;
     }
     bool connected = false;
-    SpAIBinder binder = SpAIBinder(AServiceManager_waitForService(eseHalServiceName));
+    SpAIBinder binder = SpAIBinder(AServiceManager_checkService(eseHalServiceName));
     mSecureElement = ISecureElement::fromBinder(binder);
     if (mSecureElement == nullptr) {
         LOG(ERROR) << "Failed to connect to Secure element service";
@@ -142,11 +141,17 @@ void prepareServiceSpecificErrorRepsponse(std::vector<uint8_t>& resp, int32_t er
             resp.push_back(0xFF);
     }
 }
+
+bool AppletConnection::setAppletAid(const std::vector<uint8_t>& aid) {
+    mSelectableAid = aid;
+    return true;
+}
+
 bool AppletConnection::selectApplet(std::vector<uint8_t>& resp, uint8_t p2) {
   bool stat = false;
   resp.clear();
   LogicalChannelResponse logical_channel_response;
-  auto status = mSecureElement->openLogicalChannel(kAppletAID, p2, &logical_channel_response);
+  auto status = mSecureElement->openLogicalChannel(mSelectableAid, p2, &logical_channel_response);
   if (status.isOk()) {
       mOpenChannel = logical_channel_response.channelNumber;
       resp = logical_channel_response.selectResponse;
@@ -154,41 +159,41 @@ bool AppletConnection::selectApplet(std::vector<uint8_t>& resp, uint8_t p2) {
   } else {
       mOpenChannel = -1;
       resp = logical_channel_response.selectResponse;
-      LOG(ERROR) << "openLogicalChannel: Failed ";
+      LOG(ERROR) << "openLogicalChannel: Failed with resp: " << resp;
       // AIDL Hal returns empty response for failure case
       // so prepare response based on service specific errorcode
       prepareServiceSpecificErrorRepsponse(resp, status.getServiceSpecificError());
   }
   return stat;
 }
-void prepareErrorRepsponse(std::vector<uint8_t>& resp){
-        resp.clear();
-        resp.push_back(0xFF);
-        resp.push_back(0xFF);
+void prepareErrorResponse(std::vector<uint8_t>& resp) {
+    resp.clear();
+    resp.push_back(0xFF);
+    resp.push_back(0xFF);
 }
 bool AppletConnection::openChannelToApplet(std::vector<uint8_t>& resp) {
-  bool ret = false;
-  uint8_t retry = 0;
-  if (isChannelOpen()) {
-    LOG(INFO) << "channel Already opened";
-    return true;
-  }
-  if (isStrongBox) {
-      if (!mSBAccessController.isSelectAllowed()) {
-          prepareErrorRepsponse(resp);
-          return false;
-      }
-      do {
-          if (selectApplet(resp, SELECT_P2_VALUE_0) || selectApplet(resp, SELECT_P2_VALUE_2)) {
-              ret = true;
-              break;
-          }
-          LOG(INFO) << " openChannelToApplet retry after 2 secs";
-          usleep(2 * ONE_SEC);
-      } while (++retry < MAX_RETRY_COUNT);
-  } else {
-      ret = selectApplet(resp, 0x0);
-  }
+    bool ret = false;
+    if (isChannelOpen()) {
+        LOG(INFO) << "channel Already opened";
+        return true;
+    }
+    if (isStrongBoxAID(mSelectableAid)) {
+        if (!mSBAccessController.isSelectAllowed()) {
+            prepareErrorResponse(resp);
+            return false;
+        }
+        uint8_t retry = 0;
+        do {
+            if (selectApplet(resp, SELECT_P2_VALUE_0) || selectApplet(resp, SELECT_P2_VALUE_2)) {
+                ret = true;
+                break;
+            }
+            LOG(INFO) << " openChannelToApplet retry after 2 secs";
+            usleep(2 * ONE_SEC);
+        } while (++retry < MAX_RETRY_COUNT);
+    } else {
+        ret = selectApplet(resp, 0x0);
+    }
   return ret;
 }
 
@@ -198,22 +203,16 @@ bool AppletConnection::transmit(std::vector<uint8_t>& CommandApdu , std::vector<
     LOGD_OMAPI("Channel number: " << static_cast<int>(mOpenChannel));
 
     if (mSecureElement == nullptr) return false;
-    if (isStrongBox) {
+    if (isStrongBoxAID(mSelectableAid)) {
         if (!mSBAccessController.isOperationAllowed(CommandApdu[APDU_INS_OFFSET])) {
             std::vector<uint8_t> ins;
             ins.push_back(CommandApdu[APDU_INS_OFFSET]);
             LOG(ERROR) << "command Ins:" << ins << " not allowed";
-            prepareErrorRepsponse(output);
+            prepareErrorResponse(output);
             return false;
         }
     }
-    // block any fatal signal delivery
-    SignalHandler::getInstance()->blockSignals();
-    std::vector<uint8_t> response;
-    mSecureElement->transmit(cmd, &response);
-    output = response;
-    // un-block signal delivery
-    SignalHandler::getInstance()->unblockSignals();
+    mSecureElement->transmit(cmd, &output);
     return true;
 }
 
@@ -229,20 +228,19 @@ bool AppletConnection::close() {
     }
     if(mOpenChannel < 0){
        LOG(INFO) << "Channel is already closed";
-       return true;
+    } else {
+        LOG(INFO) << "Closing the logicalChannel: " << mOpenChannel;
+        auto status = mSecureElement->closeChannel(mOpenChannel);
+        if (!status.isOk()) {
+            LOG(ERROR) << "closeChannel failed";
+        } else {
+            LOG(INFO) << "Channel closed";
+        }
     }
-    auto status = mSecureElement->closeChannel(mOpenChannel);
-    if (!status.isOk()) {
-        /*
-         * reason could be SE reset or HAL deinit triggered from other client
-         * which anyway closes all the opened channels
-         */
-        LOG(ERROR) << "closeChannel failed";
-        mOpenChannel = -1;
-        return true;
-    }
-    LOG(INFO) << "Channel closed";
     mOpenChannel = -1;
+    // Release eSEHAL ownership
+    mSecureElement->reset();
+    mSecureElement = nullptr;
     return true;
 }
 
