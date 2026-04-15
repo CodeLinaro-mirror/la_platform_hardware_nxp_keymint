@@ -1,3 +1,4 @@
+//
 // Copyright (C) 2020 The Android Open Source Project
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,39 +28,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Copyright 2022-2023 NXP
+// Copyright 2026 NXP
 //
 
-package {
-    default_applicable_licenses: [
-        "//hardware/nxp/keymint:hardware_nxp_keymint_license",
-    ],
-}
-
-cc_library {
-    name: "libjc_keymint_transport.nxp",
-    vendor_available: true,
+cc_binary {
+    name: "android.hardware.authsecret-service.nxp",
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.authsecret-service.nxp.rc"],
+    vintf_fragments: ["android.hardware.authsecret-service.nxp.xml"],
+    vendor: true,
     srcs: [
-        "*.cpp",
+        "service.cpp",
+        "AuthSecret.cpp",
+        "AuthSecretHelper.cpp",
     ],
     cflags: [
         "-DOMAPI_TRANSPORT",
-        "-DINTERVAL_TIMER",
         "-DNXP_EXTNS",
+        "-Wall",
+        "-Werror",
     ],
-    export_include_dirs: [
-        "include"
-    ],
+    header_libs: ["keymint_common_headers"],
     shared_libs: [
-        "android.se.omapi-V1-ndk",
-        "android.hardware.secure_element-V1-ndk",
+        "android.hardware.authsecret-V1-ndk",
         "libbase",
-        "liblog",
-        "libcutils",
-        "libutils",
-        "libhardware",
-        "libhardware_legacy",
-        "libhidlbase",
         "libbinder_ndk",
+        "android.se.omapi-V1-ndk",
+        "libjc_keymint_transport.nxp",
+        "libcppbor",
     ],
 }
