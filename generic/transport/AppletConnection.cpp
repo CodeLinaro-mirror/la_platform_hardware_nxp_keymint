@@ -151,6 +151,11 @@ bool AppletConnection::selectApplet(std::vector<uint8_t>& resp, uint8_t p2) {
   bool stat = false;
   resp.clear();
   LogicalChannelResponse logical_channel_response;
+  if (mSecureElement == nullptr) {
+      LOG(ERROR) << "Not connected to Secure element service";
+      prepareServiceSpecificErrorRepsponse(resp, ISecureElement::IOERROR);
+      return stat;
+  }
   auto status = mSecureElement->openLogicalChannel(mSelectableAid, p2, &logical_channel_response);
   if (status.isOk()) {
       mOpenChannel = logical_channel_response.channelNumber;
