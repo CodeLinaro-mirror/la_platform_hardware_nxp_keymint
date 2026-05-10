@@ -14,34 +14,34 @@
  * limitations under the License.
  */
 /******************************************************************************
-*
-*  The original Work has been changed by NXP.
-*
-*  Licensed under the Apache License, Version 2.0 (the "License");
-*  you may not use this file except in compliance with the License.
-*  You may obtain a copy of the License at
-*
-*  http://www.apache.org/licenses/LICENSE-2.0
-*
-*  Unless required by applicable law or agreed to in writing, software
-*  distributed under the License is distributed on an "AS IS" BASIS,
-*  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-*  See the License for the specific language governing permissions and
-*  limitations under the License.
-*
-*  Copyright 2022-2024 NXP
-*
-******************************************************************************/
+ *
+ *  The original Work has been changed by NXP.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  Copyright 2022-2024, 2026 NXP
+ *
+ ******************************************************************************/
 #pragma once
 
 #include <ITransport.h>
 #include "CborConverter.h"
 
 #define APDU_CLS 0x80
-//#define APDU_P1 0x50
-#define APDU_P1 0x60
 #define APDU_P2 0x00
 #define APDU_RESP_STATUS_OK 0x9000
+static constexpr uint16_t STATUS_HAL_SELECT_FAILED = 0xFFFF;
+static constexpr uint16_t SW_FILE_NOT_FOUND = 0x6A82;
 
 #define KEYMINT_CMD_APDU_START 0x20
 
@@ -95,6 +95,8 @@ enum class Instruction {
     INS_GET_ROT_CHALLENGE_CMD = KEYMINT_CMD_APDU_START + 45,
     INS_GET_ROT_DATA_CMD = KEYMINT_CMD_APDU_START + 46,
     INS_SEND_ROT_DATA_CMD = KEYMINT_CMD_APDU_START + 47,
+    // MODULE HASH
+    INS_SET_ADDITIONAL_ATTESTATION_INFO = KEYMINT_CMD_APDU_START + 49,
 };
 #ifdef NXP_EXTNS
 enum CryptoOperationState { STARTED = 0, FINISHED };
@@ -102,8 +104,9 @@ enum CryptoOperationState { STARTED = 0, FINISHED };
 
 class JavacardSecureElement {
   public:
-    explicit JavacardSecureElement(shared_ptr<ITransport> transport)
-        : transport_(std::move(transport)),
+    explicit JavacardSecureElement(uint8_t p1, shared_ptr<ITransport> transport)
+        : p1_(p1),
+          transport_(std::move(transport)),
           isEarlyBootEndedPending(false),
           isDeleteAllKeysPending(false),
           isCardInitPending(true) {
@@ -133,6 +136,7 @@ class JavacardSecureElement {
     void setDeleteAllKeysPending();
 #ifdef NXP_EXTNS
     void setOperationState(CryptoOperationState state);
+    void cacheModuleHash(const vector<KeyParameter>& keyParams);
 #endif
     inline uint16_t getApduStatus(std::vector<uint8_t>& inputData) {
         // Last two bytes are the status SW0SW1
@@ -148,6 +152,12 @@ class JavacardSecureElement {
     std::tuple<std::unique_ptr<Item>, keymaster_error_t> sendRequest(
         const std::shared_ptr<ITransport>& transport, Instruction ins,
         const std::vector<uint8_t>& command);
+    keymaster_error_t getP1(uint8_t* p1);
+
+#ifdef NXP_EXTNS
+    vector<KeyParameter> moduleHash;
+#endif
+    uint8_t p1_;
     shared_ptr<ITransport> transport_;
     shared_ptr<ITransport> seHalTransport;
     bool isEarlyBootEndedPending;
