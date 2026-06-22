@@ -36,6 +36,8 @@
 #define LOG_TAG "AuthSecret-Hal"
 #include "AuthSecret.h"
 #include "AuthSecretHelper.h"
+#include <chrono>
+#include <inttypes.h>
 
 using keymint::javacard::OmapiTransport;
 
@@ -125,10 +127,10 @@ AuthSecret::setPrimaryUserCredential(const std::vector<uint8_t> &in_secret) {
 
   uint64_t clearAuthTimeout =
       gAuthSecretImplInstance->extractTimeoutValue(std::move(resp));
-  LOG(INFO) << StringPrintf("%s: AuthSecret Clear status Timeout = %ld secs",
-                            __func__, (long)clearAuthTimeout);
+  LOG(INFO) << StringPrintf("%s: AuthSecret Clear status Timeout = %" PRIu64 " secs",
+                            __func__, clearAuthTimeout);
   if (clearAuthTimeout) {
-    if (!mAuthClearTimer.set(clearAuthTimeout * 1000, this,
+    if (!mAuthClearTimer.set(std::chrono::milliseconds{clearAuthTimeout * 1000}, this,
                              authSecretTimerExpiryFunc)) {
       LOG(ERROR) << StringPrintf("%s: Set Timer Failed !!!", __func__);
       clearAuthApprovedStatus();

@@ -17,6 +17,7 @@
 #ifndef __ESE_TRANSPORT_CONFIG__
 #define __ESE_TRANSPORT_CONFIG__
 #include <vector>
+#include <chrono>
 
 namespace keymint::javacard {
 
@@ -28,6 +29,13 @@ namespace keymint::javacard {
 #define SELECT_P2_VALUE_0 0    // Select command P2 value 0
 #define SELECT_P2_VALUE_2 2    // Select command P2 value 2
 #define MAX_RETRY_COUNT 3      // Number of retry in case of failure
+
+#define APP_NOT_FOUND_SW1 0x6A
+#define APP_NOT_FOUND_SW2 0x82
+
+const std::vector<uint8_t> kWeaverAppletAID = {0xA0, 0x00, 0x00, 0x03, 0x96, 0x10, 0x10};
+const std::vector<uint8_t> kStrongBoxAppletAID = {0xA0, 0x00, 0x00, 0x00, 0x62};
+constexpr std::chrono::milliseconds WEAVER_DEFAULT_SESSION_TIMEOUT_MSEC{1000};
 
 // Helper method to dump vector contents
 static bool debug_omapi = true;

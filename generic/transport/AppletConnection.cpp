@@ -38,9 +38,10 @@
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 #include <android/binder_manager.h>
-#include <signal.h>
+#include <chrono>
 #include <iomanip>
 #include <mutex>
+#include <signal.h>
 #include <string>
 #include <vector>
 
@@ -57,7 +58,6 @@ using ndk::SpAIBinder;
 
 namespace keymint::javacard {
 
-const std::vector<uint8_t> kStrongBoxAppletAID = {0xA0, 0x00, 0x00, 0x00, 0x62};
 constexpr const char eseHalServiceName[] = "android.hardware.secure_element.ISecureElement/eSE1";
 
 class SecureElementCallback : public BnSecureElementCallback {
@@ -221,7 +221,11 @@ bool AppletConnection::transmit(std::vector<uint8_t>& CommandApdu , std::vector<
     return true;
 }
 
-int AppletConnection::getSessionTimeout() {
+std::chrono::milliseconds AppletConnection::getSessionTimeout() {
+      if (mSelectableAid.size() >= kWeaverAppletAID.size() &&
+        std::equal(kWeaverAppletAID.begin(), kWeaverAppletAID.end(), mSelectableAid.begin())) {
+        return WEAVER_DEFAULT_SESSION_TIMEOUT_MSEC;
+    }
     return mSBAccessController.getSessionTimeout();
 }
 
