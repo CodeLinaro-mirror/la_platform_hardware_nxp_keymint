@@ -47,15 +47,14 @@
 
 #include <map>
 
-#include <IntervalTimer.h>
-#include <memory>
-#include <vector>
 #include "ITransport.h"
+#include <IntervalTimer.h>
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <vector>
 
 #include <SBAccessController.h>
-
-#define APP_NOT_FOUND_SW1 0x6A
-#define APP_NOT_FOUND_SW2 0x82
 
 namespace keymint::javacard {
 using std::shared_ptr;
@@ -115,14 +114,14 @@ public:
     /**
      * set default Interval timer timeout value.
      */
-    void setDefaultTimeout(int timeout);
+    void configureSessionTimeout(std::optional<std::chrono::milliseconds> timeout) override;
 #endif
 
   private:
     //AppletConnection mAppletConnection;
     SBAccessController& mSBAccessController;
-    IntervalTimer mTimer;
-    int mTimeout;
+    IntervalTimer mSessionIdleTimer;
+    std::optional<std::chrono::milliseconds> mSessionTimeout;
     std::vector<uint8_t> mSelectableAid;
     std::shared_ptr<aidl::android::se::omapi::ISecureElementService> omapiSeService;
     std::shared_ptr<aidl::android::se::omapi::ISecureElementReader> eSEReader;
@@ -130,14 +129,11 @@ public:
     std::shared_ptr<aidl::android::se::omapi::ISecureElementChannel> channel;
     std::map<std::string, std::shared_ptr<aidl::android::se::omapi::ISecureElementReader>>
         mVSReaders;
-#ifdef NXP_EXTNS
-    /* Applet ID Weaver */
-    const std::vector<uint8_t> kWeaverAID = {0xA0, 0x00, 0x00, 0x03, 0x96, 0x10, 0x10};
-#endif
+
   OmapiTransport(const std::vector<uint8_t>& mAppletAID)
       : ITransport(mAppletAID),
         mSBAccessController(SBAccessController::getInstance()),
-        mTimeout(0),
+        mSessionTimeout(std::nullopt),
         mSelectableAid(mAppletAID),
         omapiSeService(nullptr),
         eSEReader(nullptr),
@@ -165,6 +161,7 @@ public:
             std::vector<uint8_t> apdu, std::vector<uint8_t>& transmitResponse);
     void prepareErrorResponse(std::vector<uint8_t>& resp);
     bool openChannelToApplet();
+    void kickSessionIdleTimer();
 #endif
 #ifdef INTERVAL_TIMER
     inline uint16_t getApduStatus(std::vector<uint8_t> &inputData) {
